@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { db } from './db.js';
+import { db, transaction } from './db.js';
 import { HttpError } from './errors.js';
 import { enqueue } from './queue.js';
 import { renderTemplate } from './templates.js';
@@ -25,7 +25,7 @@ const stmts = {
   consume: db.prepare('UPDATE otps SET consumed_at = ? WHERE id = ?'),
 };
 
-export const sendOtp = db.transaction(({ client, phone, purpose, ip }) => {
+export const sendOtp = transaction(({ client, phone, purpose, ip }) => {
   const now = Date.now();
 
   const last = stmts.last.get(client.id, phone, purpose);
@@ -56,7 +56,7 @@ export const sendOtp = db.transaction(({ client, phone, purpose, ip }) => {
   return { messageId, expiresIn: config.otpTtlSeconds };
 });
 
-export const verifyOtp = db.transaction(({ client, phone, purpose, code }) => {
+export const verifyOtp = transaction(({ client, phone, purpose, code }) => {
   const now = Date.now();
   const otp = stmts.active.get(client.id, phone, purpose);
   if (!otp || otp.expires_at <= now) return { valid: false, reason: 'expired_or_not_found' };

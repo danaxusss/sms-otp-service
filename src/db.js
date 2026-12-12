@@ -1,13 +1,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import { config } from './config.js';
 
 if (config.dbPath !== ':memory:') fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
-export const db = new Database(config.dbPath);
-db.pragma('journal_mode = WAL');
-db.pragma('busy_timeout = 5000');
+// Node's built-in SQLite (Node 22.13+): nothing to compile when installing.
+export const db = new DatabaseSync(config.dbPath);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+
+/** Wraps fn so each call runs in one transaction (rolled back if it throws). */
+export function transaction(fn) {
+  return (...args) => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn(...args);
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  };
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS clients (
