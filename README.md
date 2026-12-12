@@ -36,6 +36,8 @@ Set `ALLOWED_COUNTRY_CODES` (e.g. `216`). It stops anyone from making your SIM t
 
 ## 3. API
 
+Website developers: see [docs/INTEGRATION.md](docs/INTEGRATION.md).
+
 Every request needs the header `x-api-key: sk_...`.
 **Call it only from your website's backend.** Never put the key in browser JavaScript.
 
