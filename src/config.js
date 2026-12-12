@@ -41,9 +41,13 @@ export const config = {
 
   publicUrl: str('PUBLIC_URL').replace(/\/+$/, ''),
   webhookToken: str('WEBHOOK_TOKEN'),
+  adminToken: str('ADMIN_TOKEN'),
 };
 
 if (!config.otpSecret || config.otpSecret.length < 16) {
   throw new Error('OTP_SECRET is missing or too short (use at least 32 random characters). See .env.example');
+}
+if (config.adminToken && config.adminToken.length < 24) {
+  throw new Error('ADMIN_TOKEN must be at least 24 random characters');
 }
 if (config.otpLength < 4 || config.otpLength > 8) throw new Error('OTP_LENGTH must be between 4 and 8');

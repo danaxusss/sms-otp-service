@@ -2,6 +2,7 @@ import express from 'express';
 import { config } from './config.js';
 import { db } from './db.js';
 import { HttpError } from './errors.js';
+import { adminRouter } from './admin.js';
 import { apiRouter, webhookRouter } from './routes.js';
 
 export function createApp() {
@@ -16,6 +17,7 @@ export function createApp() {
   });
   app.use('/v1', apiRouter());
   app.use('/webhooks', webhookRouter());
+  if (config.adminToken) app.use('/admin', adminRouter());
 
   app.use((_req, _res) => {
     throw new HttpError(404, 'not_found', 'Route not found');

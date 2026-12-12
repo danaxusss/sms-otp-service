@@ -77,6 +77,11 @@ Edit the message wording and add templates in `src/templates.js`.
   OTPs jump ahead of order updates. Failed sends retry with backoff, and an OTP that expires while queued is never sent.
 - OTP text is wiped from the database once sent. Old records are cleaned up automatically.
 
+## Deploying on a VPS
+
+See [deploy/README.md](deploy/README.md) (Docker + Traefik, no shell needed). Set `ADMIN_TOKEN` and you can also
+manage website API keys over HTTPS: `POST /admin/clients`, `GET /admin/clients`, `POST /admin/clients/:id/disable`.
+
 ## Delivery reports (optional)
 
 Set `PUBLIC_URL` (HTTPS, reachable from the phone) and a random `WEBHOOK_TOKEN`, then run:
@@ -84,6 +89,8 @@ Set `PUBLIC_URL` (HTTPS, reachable from the phone) and a random `WEBHOOK_TOKEN`,
 ```bash
 npm run register-webhooks
 ```
+
+(The service also registers them by itself at startup when both are set.)
 
 The phone will then report `sent`, `delivered` and `failed` back to the service. You can see them in `/v1/messages/:id`.
 

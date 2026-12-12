@@ -10,6 +10,7 @@ Object.assign(process.env, {
   DEFAULT_COUNTRY_CODE: '216',
   ALLOWED_COUNTRY_CODES: '216',
   WEBHOOK_TOKEN: 'hook-token',
+  ADMIN_TOKEN: 'admin-token-admin-token-admin',
 });
 
 const { createApp } = await import('../src/app.js');
@@ -114,4 +115,22 @@ test('delivery webhook updates message status', async () => {
   assert.equal((await call('POST', '/webhooks/gateway/wrong', {}, null)).status, 404);
   await call('POST', '/webhooks/gateway/hook-token', { event: 'sms:delivered', payload: { messageId: sms.gatewayId } }, null);
   assert.equal((await call('GET', `/v1/messages/${body.messageId}`)).body.status, 'delivered');
+});
+
+test('admin endpoints create and disable website keys', async () => {
+  const admin = (method, path, body, token = 'admin-token-admin-token-admin') =>
+    fetch(base + path, {
+      method,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+
+  assert.equal((await admin('GET', '/admin/clients', null, 'wrong')).status, 401);
+  const created = await admin('POST', '/admin/clients', { name: 'Shop 2', senderName: 'Shop2' });
+  assert.equal(created.status, 201);
+  assert.match(created.body.apiKey, /^sk_/);
+  assert.equal((await call('GET', '/v1/templates', null, created.body.apiKey)).status, 200);
+
+  await admin('POST', `/admin/clients/${created.body.id}/disable`);
+  assert.equal((await call('GET', '/v1/templates', null, created.body.apiKey)).status, 401);
 });
