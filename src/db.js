@@ -68,4 +68,12 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_queue   ON messages (status, next_attempt_at);
 CREATE INDEX IF NOT EXISTS idx_messages_gateway ON messages (gateway_id);
+
+CREATE TABLE IF NOT EXISTS client_templates (
+  client_id  INTEGER NOT NULL,
+  name       TEXT NOT NULL,
+  body       TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (client_id, name)
+);
 `);

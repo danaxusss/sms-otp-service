@@ -19,5 +19,15 @@ export function findClientByKey(apiKey) {
 export const listClients = () =>
   db.prepare('SELECT id, name, sender_name, active, created_at FROM clients ORDER BY id').all();
 
+export const getClient = (id) =>
+  db.prepare('SELECT id, name, sender_name, active, created_at FROM clients WHERE id = ?').get(id);
+
+export function updateClient(id, { name, senderName }) {
+  const c = getClient(id);
+  if (!c) return null;
+  db.prepare('UPDATE clients SET name = ?, sender_name = ? WHERE id = ?').run(name ?? c.name, senderName ?? c.sender_name, id);
+  return getClient(id);
+}
+
 export const setClientActive = (id, active) =>
   db.prepare('UPDATE clients SET active = ? WHERE id = ?').run(active ? 1 : 0, id).changes > 0;

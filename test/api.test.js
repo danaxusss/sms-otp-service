@@ -134,3 +134,43 @@ test('admin endpoints create and disable website keys', async () => {
   await admin('POST', `/admin/clients/${created.body.id}/disable`);
   assert.equal((await call('GET', '/v1/templates', null, created.body.apiKey)).status, 401);
 });
+
+test('admin can change sender name and per-website templates', async () => {
+  const admin = (method, path, body) =>
+    fetch(base + path, {
+      method,
+      headers: { 'content-type': 'application/json', authorization: 'Bearer admin-token-admin-token-admin' },
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+
+  const shop = await admin('POST', '/admin/clients', { name: 'Kyoto', senderName: 'Kyoto' });
+  const id = shop.body.id;
+  const kyoto = (method, path, body) => call(method, path, body, shop.body.apiKey);
+
+  assert.equal((await admin('PATCH', `/admin/clients/${id}`, { senderName: 'Kyoto Sushi' })).body.sender_name, 'Kyoto Sushi');
+
+  // Override a default template, add a new one
+  assert.equal((await admin('PUT', `/admin/clients/${id}/templates/order_confirmed`, { text: '{{app}} : commande #{{orderId}} confirmée.' })).status, 200);
+  assert.equal((await admin('PUT', `/admin/clients/${id}/templates/order_ready`, { text: '{{app}}: #{{orderId}} is ready for pickup.' })).status, 200);
+  // Validation
+  assert.equal((await admin('PUT', `/admin/clients/${id}/templates/otp`, { text: 'no code here' })).body.error, 'invalid_template');
+  assert.equal((await admin('PUT', `/admin/clients/${id}/templates/otp`, { text: '{{code}} {{orderId}}' })).body.error, 'invalid_template');
+  assert.equal((await admin('PUT', `/admin/clients/${id}/templates/Bad-Name`, { text: 'x' })).body.error, 'invalid_template_name');
+  assert.equal((await admin('PUT', `/admin/clients/${id}/templates/otp`, { text: 'Code {{app}}: {{code}}' })).status, 200);
+
+  await kyoto('POST', '/v1/notify', { phone: '+21620111111', template: 'order_confirmed', data: { orderId: '7' } });
+  await kyoto('POST', '/v1/notify', { phone: '+21620111112', template: 'order_ready', data: { orderId: '8' } });
+  await kyoto('POST', '/v1/otp/send', { phone: '+21620111113' });
+  assert.equal((await waitFor(() => gateway.outbox.find((m) => m.phone === '+21620111111'))).text, 'Kyoto Sushi : commande #7 confirmée.');
+  assert.equal((await waitFor(() => gateway.outbox.find((m) => m.phone === '+21620111112'))).text, 'Kyoto Sushi: #8 is ready for pickup.');
+  assert.match((await waitFor(() => gateway.outbox.find((m) => m.phone === '+21620111113'))).text, /^Code Kyoto Sushi: \d{6}$/);
+
+  // Other websites keep the default wording
+  const tpl = (await call('GET', '/v1/templates')).body;
+  assert.equal(tpl.order_confirmed.custom, false);
+  assert.equal(tpl.order_ready, undefined);
+
+  // Reverting goes back to the default
+  assert.equal((await admin('DELETE', `/admin/clients/${id}/templates/order_confirmed`)).status, 200);
+  assert.equal((await kyoto('GET', '/v1/templates')).body.order_confirmed.custom, false);
+});

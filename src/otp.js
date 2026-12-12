@@ -47,11 +47,11 @@ export const sendOtp = transaction(({ client, phone, purpose, ip }) => {
   stmts.invalidate.run(now, client.id, phone, purpose); // only the newest code is valid
   stmts.insert.run(client.id, phone, purpose, hashCode(client.id, phone, purpose, code), ip ?? null, expiresAt, now);
 
-  const body = renderTemplate('otp', {
-    app: client.sender_name,
-    code,
-    minutes: Math.max(1, Math.round(config.otpTtlSeconds / 60)),
-  });
+  const body = renderTemplate(
+    'otp',
+    { app: client.sender_name, code, minutes: Math.max(1, Math.round(config.otpTtlSeconds / 60)) },
+    client.id,
+  );
   const messageId = enqueue({ clientId: client.id, phone, body, kind: 'otp', priority: 10, expiresAt });
   return { messageId, expiresIn: config.otpTtlSeconds };
 });

@@ -84,7 +84,8 @@ or send your own text (max 480 characters):
 
 Response `202`: `{ "messageId": "2084b606-..." }`
 
-Available templates (the shop name is added automatically). `GET /v1/templates` lists their current wording.
+Available templates (the shop name is added automatically). `GET /v1/templates` lists the wording your key uses,
+including any templates the site owner added for your website (see section 4).
 
 | Template | Needs |
 |---|---|
@@ -112,6 +113,69 @@ When to send: on order status changes (confirmed, out for delivery, delivered, c
 
 ---
 
+## 4. Changing the wording and the shop name (site owner)
+
+Each website has its **own shop name** (shown at the start of every SMS) and can have **its own wording**
+for any template. Other websites aren't affected. Changes apply immediately: no code change and no restart.
+
+These calls use the **admin token**, not the website's API key. Only the site owner has it: never put it in website code.
+The examples are PowerShell. Replace `ID` with the website's number from the list.
+
+```powershell
+$admin = @{ Authorization = "Bearer ADMIN_TOKEN" }
+$api   = "https://sms.qodstuff.tech/admin/clients"
+
+# List websites and their numbers (id)
+Invoke-RestMethod -Uri $api -Headers $admin
+
+# Change the shop name shown in the SMS
+Invoke-RestMethod -Method Patch -Uri "$api/ID" -Headers $admin -ContentType "application/json; charset=utf-8" `
+  -Body '{"senderName":"Kyoto Sushi"}'
+
+# See the current wording (custom = true means this website has its own version)
+(Invoke-RestMethod -Uri "$api/ID/templates" -Headers $admin) | ConvertTo-Json
+
+# Change a template's wording
+Invoke-RestMethod -Method Put -Uri "$api/ID/templates/order_confirmed" -Headers $admin -ContentType "application/json; charset=utf-8" `
+  -Body '{"text":"{{app}}: your order #{{orderId}} is confirmed and being prepared."}'
+
+# Add a new template (the developer then uses "template": "order_ready")
+Invoke-RestMethod -Method Put -Uri "$api/ID/templates/order_ready" -Headers $admin -ContentType "application/json; charset=utf-8" `
+  -Body '{"text":"{{app}}: your order #{{orderId}} is ready for pickup."}'
+
+# Go back to the default wording
+Invoke-RestMethod -Method Delete -Uri "$api/ID/templates/order_confirmed" -Headers $admin
+```
+
+**Writing a template:**
+
+- `{{app}}` is replaced by the shop name. Any other `{{name}}` is filled from the `data` the website sends,
+  e.g. `{{orderId}}`. Keep the names agreed with the developer.
+- The verification code template is called `otp`. It must contain `{{code}}`, and can only use `{{app}}`, `{{code}}` and `{{minutes}}`.
+- Template names: lowercase letters, digits and `_` only (e.g. `order_ready`). Max 480 characters of text.
+- Accents (é, à), Arabic or emoji are allowed, but they shrink one SMS from 160 to 70 characters.
+  A longer message is sent as 2-3 SMS, each counting against your SIM plan.
+
+**Example in French:**
+
+```powershell
+$fr = @{
+  otp                    = "{{app}} : votre code est {{code}}. Il expire dans {{minutes}} min. Ne le partagez pas."
+  order_confirmed        = "{{app}} : commande #{{orderId}} confirmee, nous la preparons."
+  order_out_for_delivery = "{{app}} : commande #{{orderId}} en route, le livreur arrive bientot."
+  order_delivered        = "{{app}} : commande #{{orderId}} livree. Bon appetit !"
+  order_cancelled        = "{{app}} : commande #{{orderId}} annulee. Contactez-nous pour toute question."
+}
+foreach ($name in $fr.Keys) {
+  $body = @{ text = $fr[$name] } | ConvertTo-Json
+  Invoke-RestMethod -Method Put -Uri "$api/ID/templates/$name" -Headers $admin -ContentType "application/json; charset=utf-8" -Body $body
+}
+```
+
+(The French example leaves out accents on purpose so each message fits in one SMS.)
+
+---
+
 ## Errors
 
 Errors return JSON: `{ "error": "<code>", "message": "<text>" }`.
@@ -124,6 +188,7 @@ Errors return JSON: `{ "error": "<code>", "message": "<text>" }`.
 | 400 | `invalid_purpose` | `purpose`: 1–32 letters, digits, `_` or `-` |
 | 400 | `unknown_template` / `missing_template_var` | Wrong template name, or missing `data` field |
 | 400 | `missing_content` / `message_too_long` | `notify` needs `template` or `text`, ≤ 480 chars |
+| 400 | `invalid_template` / `invalid_template_name` | Admin only: template text or name not accepted (see section 4) |
 | 401 | `unauthorized` | Missing or wrong API key |
 | 429 | `otp_cooldown` | Too soon. Wait `retryAfter` seconds |
 | 429 | `otp_phone_limit` / `otp_ip_limit` | Hourly limit reached |

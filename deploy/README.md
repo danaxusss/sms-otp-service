@@ -40,6 +40,8 @@ Invoke-RestMethod -Uri "https://SMS_HOST/admin/clients" -Headers $admin         
 Invoke-RestMethod -Method Post -Uri "https://SMS_HOST/admin/clients/1/disable" -Headers $admin
 ```
 
+Change a website's SMS name or message wording: see [docs/INTEGRATION.md, section 4](../docs/INTEGRATION.md#4-changing-the-wording-and-the-shop-name-site-owner).
+
 ## Update
 
 Push to `main`, then restart the project (in hPanel: VPS → Docker Manager → Restart).

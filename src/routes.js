@@ -8,7 +8,7 @@ import { HttpError } from './errors.js';
 import { sendOtp, verifyOtp } from './otp.js';
 import { requirePhone } from './phone.js';
 import { enqueue } from './queue.js';
-import { renderTemplate, templates } from './templates.js';
+import { getTemplates, renderTemplate } from './templates.js';
 
 const safeEqual = (a, b) => {
   const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
@@ -70,7 +70,7 @@ export function apiRouter() {
     const { phone: rawPhone, template, data, text } = req.body ?? {};
     const phone = requirePhone(rawPhone);
     let body;
-    if (template) body = renderTemplate(template, { ...(data ?? {}), app: req.client.sender_name });
+    if (template) body = renderTemplate(template, { ...(data ?? {}), app: req.client.sender_name }, req.client.id);
     else if (typeof text === 'string' && text.trim()) body = text.trim();
     else throw new HttpError(400, 'missing_content', 'Provide "template" (+ "data") or "text"');
     if (body.length > config.maxMessageLength) {
@@ -89,7 +89,7 @@ export function apiRouter() {
     res.json(msg);
   });
 
-  r.get('/templates', (_req, res) => res.json(templates));
+  r.get('/templates', (req, res) => res.json(getTemplates(req.client.id)));
 
   return r;
 }

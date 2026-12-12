@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { createClient, listClients, setClientActive } from './clients.js';
+import { createClient, getClient, listClients, setClientActive, updateClient } from './clients.js';
 import { config } from './config.js';
 import { HttpError } from './errors.js';
+import { deleteClientTemplate, getTemplates, setClientTemplate } from './templates.js';
 
 // Manage website API keys over HTTPS (for servers where you have no shell).
 // Enabled only when ADMIN_TOKEN is set. Send it as "Authorization: Bearer <ADMIN_TOKEN>".
@@ -34,6 +35,44 @@ export function adminRouter() {
     }
     const client = createClient(name.trim(), (senderName ?? name).trim());
     res.status(201).json({ ...client, note: 'Store apiKey now: it cannot be shown again.' });
+  });
+
+  const optionalText = (value, field, max) => {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string' || !value.trim() || value.length > max) {
+      throw new HttpError(400, `invalid_${field}`, `${field} must be 1-${max} characters`);
+    }
+    return value.trim();
+  };
+  const requireClient = (id) => {
+    const client = getClient(Number(id));
+    if (!client) throw new HttpError(404, 'not_found', 'Client not found');
+    return client;
+  };
+
+  // Rename a website or change the name shown at the start of its SMS.
+  r.patch('/clients/:id', (req, res) => {
+    requireClient(req.params.id);
+    const name = optionalText(req.body?.name, 'name', 100);
+    const senderName = optionalText(req.body?.senderName, 'senderName', 30);
+    res.json(updateClient(Number(req.params.id), { name, senderName }));
+  });
+
+  // Message wording, per website.
+  r.get('/clients/:id/templates', (req, res) => {
+    res.json(getTemplates(requireClient(req.params.id).id));
+  });
+  r.put('/clients/:id/templates/:name', (req, res) => {
+    const client = requireClient(req.params.id);
+    const text = setClientTemplate(client.id, req.params.name, req.body?.text);
+    res.json({ name: req.params.name, text, custom: true });
+  });
+  r.delete('/clients/:id/templates/:name', (req, res) => {
+    const client = requireClient(req.params.id);
+    if (!deleteClientTemplate(client.id, req.params.name)) {
+      throw new HttpError(404, 'not_found', 'This website has no own version of that template');
+    }
+    res.json({ ok: true });
   });
 
   for (const action of ['enable', 'disable']) {
