@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+
+Object.assign(process.env, {
+  DB_PATH: ':memory:',
+  OTP_SECRET: 'test-secret-test-secret-test-secret',
+  GATEWAY: 'console',
+  SEND_INTERVAL_MS: '5',
+  QUEUE_POLL_MS: '5',
+  DEFAULT_COUNTRY_CODE: '216',
+  ALLOWED_COUNTRY_CODES: '216',
+  WEBHOOK_TOKEN: 'hook-token',
+});
+
+const { createApp } = await import('../src/app.js');
+const { createClient } = await import('../src/clients.js');
+const { createConsoleGateway } = await import('../src/gateway/console.js');
+const { startWorker } = await import('../src/queue.js');
+
+const gateway = createConsoleGateway({ silent: true });
+const quiet = { info() {}, warn() {}, error() {} };
+let server, base, key, worker;
+
+before(async () => {
+  worker = startWorker(gateway, { log: quiet });
+  server = createApp().listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  key = createClient('Test Shop', 'TestShop').apiKey;
+});
+after(() => {
+  worker.stop();
+  server.close();
+});
+
+const call = async (method, path, body, apiKey = key) => {
+  const res = await fetch(base + path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(apiKey ? { 'x-api-key': apiKey } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+const waitFor = async (fn) => {
+  for (let i = 0; i < 200; i++) {
+    const v = await fn();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('timeout');
+};
+
+test('rejects missing / wrong API key', async () => {
+  assert.equal((await call('POST', '/v1/otp/send', { phone: '+21620000000' }, null)).status, 401);
+  assert.equal((await call('POST', '/v1/otp/send', { phone: '+21620000000' }, 'sk_wrong')).status, 401);
+});
+
+test('validates phone and country allowlist', async () => {
+  assert.equal((await call('POST', '/v1/otp/send', { phone: 'abc' })).body.error, 'invalid_phone');
+  assert.equal((await call('POST', '/v1/otp/send', { phone: '+33612345678' })).body.error, 'country_not_allowed');
+});
+
+test('OTP full flow: send, wrong code, right code, no reuse, cooldown', async () => {
+  const sent = await call('POST', '/v1/otp/send', { phone: '20 123 456' }); // local format -> +21620123456
+  assert.equal(sent.status, 202);
+
+  const sms = await waitFor(() => gateway.outbox.find((m) => m.phone === '+21620123456'));
+  assert.match(sms.text, /^TestShop: your verification code is \d{6}\./);
+  const code = sms.text.match(/\d{6}/)[0];
+  const wrong = code === '000000' ? '111111' : '000000';
+
+  const bad = await call('POST', '/v1/otp/verify', { phone: '+21620123456', code: wrong });
+  assert.deepEqual(bad.body, { valid: false, reason: 'invalid_code', attemptsLeft: 4 });
+
+  const good = await call('POST', '/v1/otp/verify', { phone: '+21620123456', code });
+  assert.deepEqual(good.body, { valid: true });
+
+  const reuse = await call('POST', '/v1/otp/verify', { phone: '+21620123456', code });
+  assert.equal(reuse.body.valid, false);
+
+  const again = await call('POST', '/v1/otp/send', { phone: '+21620123456' });
+  assert.equal(again.status, 429);
+  assert.equal(again.body.error, 'otp_cooldown');
+
+  const msg = await call('GET', `/v1/messages/${sent.body.messageId}`);
+  assert.equal(msg.body.status, 'sent');
+});
+
+test('OTP locks after too many wrong attempts', async () => {
+  await call('POST', '/v1/otp/send', { phone: '+21620999999' });
+  let last;
+  const sms = await waitFor(() => gateway.outbox.find((m) => m.phone === '+21620999999'));
+  const real = sms.text.match(/\d{6}/)[0];
+  const wrongCodes = ['111111', '222222', '333333', '444444', '555555', '666666'].filter((c) => c !== real);
+  for (const code of wrongCodes.slice(0, 5)) await call('POST', '/v1/otp/verify', { phone: '+21620999999', code });
+  last = await call('POST', '/v1/otp/verify', { phone: '+21620999999', code: real }); // even the right code is now refused
+  assert.equal(last.body.reason, 'too_many_attempts');
+});
+
+test('order status notifications via template and raw text', async () => {
+  const t = await call('POST', '/v1/notify', { phone: '+21620555555', template: 'order_shipped', data: { orderId: 'A1042' } });
+  assert.equal(t.status, 202);
+  const sms = await waitFor(() => gateway.outbox.find((m) => m.phone === '+21620555555'));
+  assert.equal(sms.text, 'TestShop: order #A1042 has shipped and is on its way.');
+
+  assert.equal((await call('POST', '/v1/notify', { phone: '+21620555555', template: 'nope' })).body.error, 'unknown_template');
+  assert.equal((await call('POST', '/v1/notify', { phone: '+21620555555', template: 'order_shipped' })).body.error, 'missing_template_var');
+  assert.equal((await call('POST', '/v1/notify', { phone: '+21620555555', text: 'Hello!' })).status, 202);
+});
+
+test('delivery webhook updates message status', async () => {
+  const { body } = await call('POST', '/v1/notify', { phone: '+21620777777', text: 'Hi' });
+  const sms = await waitFor(() => gateway.outbox.find((m) => m.phone === '+21620777777'));
+  assert.equal((await call('POST', '/webhooks/gateway/wrong', {}, null)).status, 404);
+  await call('POST', '/webhooks/gateway/hook-token', { event: 'sms:delivered', payload: { messageId: sms.gatewayId } }, null);
+  assert.equal((await call('GET', `/v1/messages/${body.messageId}`)).body.status, 'delivered');
+});
