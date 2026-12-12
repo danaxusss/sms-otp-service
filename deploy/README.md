@@ -4,6 +4,15 @@
 (Hostinger's "Ubuntu with Docker and Traefik" template). No image build is needed:
 the container downloads this repository from GitHub when it starts.
 
+## Create the project
+
+In hPanel → VPS → Docker Manager (or the Hostinger API), create a project named `sms-otp` from this URL
+and paste the environment variables below:
+
+```
+https://raw.githubusercontent.com/danaxusss/sms-otp-service/main/deploy/docker-compose.yml
+```
+
 ## Phone
 
 Use **Cloud server** mode in the SMS Gateway app. The VPS can't reach a phone on your home Wi-Fi,
