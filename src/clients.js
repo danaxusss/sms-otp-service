@@ -12,6 +12,13 @@ export function createClient(name, senderName = name) {
   return { id: Number(info.lastInsertRowid), name, senderName, apiKey };
 }
 
+/** Replaces a website's API key (the old one stops working at once). Name and templates are kept. */
+export function rotateClientKey(id) {
+  const apiKey = `sk_${crypto.randomBytes(24).toString('base64url')}`;
+  const changed = db.prepare('UPDATE clients SET key_hash = ? WHERE id = ?').run(hashKey(apiKey), id).changes;
+  return changed ? apiKey : null;
+}
+
 export function findClientByKey(apiKey) {
   return db.prepare('SELECT * FROM clients WHERE key_hash = ? AND active = 1').get(hashKey(apiKey));
 }

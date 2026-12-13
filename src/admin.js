@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { createClient, getClient, listClients, setClientActive, updateClient } from './clients.js';
+import { createClient, getClient, listClients, rotateClientKey, setClientActive, updateClient } from './clients.js';
 import { config } from './config.js';
 import { HttpError } from './errors.js';
 import { deleteClientTemplate, getTemplates, setClientTemplate } from './templates.js';
@@ -56,6 +56,12 @@ export function adminRouter() {
     const name = optionalText(req.body?.name, 'name', 100);
     const senderName = optionalText(req.body?.senderName, 'senderName', 30);
     res.json(updateClient(Number(req.params.id), { name, senderName }));
+  });
+
+  // Lost or leaked key: issue a new one. The old key stops working; name and templates are kept.
+  r.post('/clients/:id/new-key', (req, res) => {
+    const client = requireClient(req.params.id);
+    res.json({ id: client.id, name: client.name, apiKey: rotateClientKey(client.id), note: 'Store apiKey now: it cannot be shown again. The previous key no longer works.' });
   });
 
   // Message wording, per website.

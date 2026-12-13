@@ -143,6 +143,9 @@ Invoke-RestMethod -Method Put -Uri "$api/ID/templates/order_confirmed" -Headers 
 Invoke-RestMethod -Method Put -Uri "$api/ID/templates/order_ready" -Headers $admin -ContentType "application/json; charset=utf-8" `
   -Body '{"text":"{{app}}: your order #{{orderId}} is ready for pickup."}'
 
+# Lost or leaked API key: get a new one (the old key stops working, name and messages are kept)
+(Invoke-RestMethod -Method Post -Uri "$api/ID/new-key" -Headers $admin).apiKey
+
 # Go back to the default wording
 Invoke-RestMethod -Method Delete -Uri "$api/ID/templates/order_confirmed" -Headers $admin
 ```

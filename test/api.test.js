@@ -170,7 +170,14 @@ test('admin can change sender name and per-website templates', async () => {
   assert.equal(tpl.order_confirmed.custom, false);
   assert.equal(tpl.order_ready, undefined);
 
+  // New key: old one stops working, templates are kept
+  const rotated = await admin('POST', `/admin/clients/${id}/new-key`);
+  assert.match(rotated.body.apiKey, /^sk_/);
+  assert.equal((await kyoto('GET', '/v1/templates')).status, 401);
+  assert.equal((await call('GET', '/v1/templates', null, rotated.body.apiKey)).body.order_ready.custom, true);
+  const kyoto2 = (method, path, body) => call(method, path, body, rotated.body.apiKey);
+
   // Reverting goes back to the default
   assert.equal((await admin('DELETE', `/admin/clients/${id}/templates/order_confirmed`)).status, 200);
-  assert.equal((await kyoto('GET', '/v1/templates')).body.order_confirmed.custom, false);
+  assert.equal((await kyoto2('GET', '/v1/templates')).body.order_confirmed.custom, false);
 });
